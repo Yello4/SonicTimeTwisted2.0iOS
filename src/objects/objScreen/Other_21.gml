@@ -16,7 +16,7 @@
 	    // calculating what the definition would be if the game used the entire screen
 	    // first, the most common case: if the screen is of an aspect ratio larger than the game's native one
 	    var calculated_width = width;
-	    if(os_type == os_android)
+	    if(os_type == os_android || os_type == os_ios)
 	    {
 	        if(display_get_orientation() == display_portrait
 	            || display_get_orientation() == display_portrait_flipped)
@@ -51,7 +51,7 @@
 	        // if the device's screen is not wide enough, then restart everything:
 	        // the width should be the fixed valuee, the height must be the recalculated instead
 	        var calculated_height = height;
-	        if(os_type == os_android)
+	        if(os_type == os_android || os_type == os_ios)
 	        {
 	            if(display_get_orientation() == display_portrait
 	                || display_get_orientation() == display_portrait_flipped)

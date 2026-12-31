@@ -92,6 +92,8 @@ function macros() {
 #macro cosine global._cosine_lookup
 #macro Android:DEVICE_INFO DEVICE_TYPE_SMARTPHONE | DEVICE_OS_ANDROID
 #macro Android:DEVICE_BACK_BUTTON vk_backspace
+#macro iOS:DEVICE_INFO DEVICE_TYPE_SMARTPHONE | DEVICE_OS_IOS
+#macro iOS:DEVICE_BACK_BUTTON vk_backspace
 #macro MacOS:DEVICE_INFO DEVICE_TYPE_COMPUTER | DEVICE_OS_MACOS
 #macro MacOS:DEVICE_BACK_BUTTON vk_escape
 #macro Linux:DEVICE_INFO DEVICE_TYPE_COMPUTER | DEVICE_OS_LINUX

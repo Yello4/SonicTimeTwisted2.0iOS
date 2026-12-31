@@ -147,7 +147,7 @@ function menu_part_videooptions_actions(argument0) {
 	var onLabel = "< "+tr("_On")+ " >";
 	var offLabel = "< "+tr("_Off")+ " >";
 
-	if(objProgram.device_info & DEVICE_TYPE_COMPUTER || objProgram.device_info & DEVICE_OS_ANDROID)
+	if(objProgram.device_info & DEVICE_TYPE_COMPUTER || objProgram.device_info & (DEVICE_OS_ANDROID | DEVICE_OS_IOS))
 	{
 	    var gfxLabel1 = "< "+tr("_menu_gfx_ScreenSize_Full")+ " >";
 	    var gfxLabel2 = "< "+tr_format(tr("_menu_gfx_ScreenSize_Window"), objScreen.video_mode)+ " >";
