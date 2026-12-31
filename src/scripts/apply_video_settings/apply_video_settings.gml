@@ -37,7 +37,7 @@ function apply_video_settings() {
 	        surface_resize(application_surface, width, height);
         
 	    } else {
-	        if (objProgram.device_info & DEVICE_OS_ANDROID) {
+	        if (objProgram.device_info & (DEVICE_OS_ANDROID | DEVICE_OS_IOS)) {
             
 	            if (video_mode <= 0) {
 	                window_scale = full_scale;

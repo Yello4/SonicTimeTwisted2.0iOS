@@ -6,7 +6,7 @@ function menu_part_videooptions_items() {
 	{
 		menu_fn_add_option(tr("_menu_gfx_Aspect"), 8, 1, "");
 	}
-	if(objProgram.device_info & DEVICE_TYPE_COMPUTER || objProgram.device_info & DEVICE_OS_ANDROID)
+	if(objProgram.device_info & DEVICE_TYPE_COMPUTER || objProgram.device_info & (DEVICE_OS_ANDROID | DEVICE_OS_IOS))
 	{
 	    // on computers, this sets the window size; on Android, this takes care of integer scaling
 	    menu_fn_add_option(tr("_menu_gfx_ScreenSize"), 0, 1, "");

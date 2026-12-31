@@ -1,0 +1,125 @@
+name: iOS (unsigned IPA)
+
+# Builds an unsigned IPA of Sonic Time Twisted for sideloading.
+# Needs ONE repository secret: GAMEMAKER_ACCESS_KEY
+#   (create it at https://gamemaker.io/account/access-keys while signed in to your
+#    GameMaker account, then add it in GitHub: Settings > Secrets and variables >
+#    Actions > New repository secret).
+# Non-commercial use only (soundtrack is CC BY-NC-SA 4.0).
+
+on:
+  push:
+    branches: [ios-port]
+  workflow_dispatch:
+    inputs:
+      runtime:
+        description: "GameMaker runtime version (blank = 2024.14.3.260, falls back to newest)"
+        required: false
+        default: ""
+
+env:
+  GM_RUNTIME: ${{ github.event.inputs.runtime || '2024.14.3.260' }}
+  GM_ROOT: ${{ github.workspace }}/.gm
+
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check access key
+        env:
+          AK: ${{ secrets.GAMEMAKER_ACCESS_KEY }}
+        run: |
+          if [ -z "$AK" ]; then
+            echo "::error::Missing secret GAMEMAKER_ACCESS_KEY. Make one at https://gamemaker.io/account/access-keys and add it under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+
+      - name: Download Igor
+        run: |
+          mkdir -p "$GM_ROOT/igor" "$GM_ROOT/runtimes" "$GM_ROOT/cache" "$GM_ROOT/temp" "$GM_ROOT/user"
+          curl -fsSL -o "$GM_ROOT/igor.zip" https://gms.yoyogames.com/igor_osx-arm64.zip
+          unzip -qo "$GM_ROOT/igor.zip" -d "$GM_ROOT/igor"
+          IGOR=$(find "$GM_ROOT/igor" -type f -name Igor | head -1)
+          chmod +x "$IGOR"; xattr -dr com.apple.quarantine "$GM_ROOT/igor" || true
+          echo "IGOR=$IGOR" >> "$GITHUB_ENV"
+
+      - name: Fetch licence
+        env:
+          AK: ${{ secrets.GAMEMAKER_ACCESS_KEY }}
+        run: |
+          "$IGOR" Runtime FetchLicense -ak="$AK" -of="$GM_ROOT/user/licence.plist"
+          COMPONENTS=$(/usr/libexec/PlistBuddy -c "Print :components" "$GM_ROOT/user/licence.plist" || true)
+          NAME=$(/usr/libexec/PlistBuddy -c "Print :name" "$GM_ROOT/user/licence.plist" || true)
+          echo "Licence: $NAME"
+          echo "Components: $COMPONENTS"
+          case ";$COMPONENTS;" in *";ios;"*|*";iOS;"*) ;; *)
+            echo "::error::This GameMaker licence has no iOS component for command-line builds (components: $COMPONENTS)."; exit 1;; esac
+          case ";$COMPONENTS;" in *";ci_build;"*) ;; *)
+            echo "::warning::Licence has no ci_build component; Igor may refuse to build.";; esac
+
+      - name: Install runtime
+        run: |
+          set -o pipefail
+          FEEDS="https://gms.yoyogames.com/Zeus-Runtime.rss https://gms.yoyogames.com/Zeus-Runtime-LTS2026.rss"
+          FEED=""; VER=""
+          for f in $FEEDS; do
+            if "$IGOR" Runtime List -runtimeUrl="$f" | grep -q "Version $GM_RUNTIME"; then FEED=$f; VER=$GM_RUNTIME; break; fi
+          done
+          if [ -z "$FEED" ]; then
+            echo "::warning::Runtime $GM_RUNTIME not on a feed; using the newest monthly runtime."
+            FEED=https://gms.yoyogames.com/Zeus-Runtime.rss
+          fi
+          "$IGOR" Runtime Install -lf "$GM_ROOT/user/licence.plist" -rp "$GM_ROOT/runtimes" -runtimeUrl="$FEED" -m ios $VER
+          RT=$(find "$GM_ROOT/runtimes" -maxdepth 1 -type d -name 'runtime-*' | sort | tail -1)
+          [ -n "$RT" ] || { echo "::error::Runtime install failed"; exit 1; }
+          echo "RT=$RT" >> "$GITHUB_ENV"
+          ls "$RT"; ls "$RT/bin/igor/osx" || true
+
+      - name: Build with Igor (generates Xcode project)
+        continue-on-error: true
+        run: |
+          RIGOR=$(find "$RT/bin/igor/osx" -type f -name Igor | grep -i arm64 | head -1)
+          [ -n "$RIGOR" ] || RIGOR=$(find "$RT/bin/igor/osx" -type f -name Igor | head -1)
+          chmod +x "$RIGOR"
+          cd src
+          "$RIGOR" -lf "$GM_ROOT/user/licence.plist" -rp "$RT" -project "$PWD/SonicTimeTwisted.yyp" \
+            -cache "$GM_ROOT/cache" -temp "$GM_ROOT/temp" -of "$GM_ROOT/out/SonicTimeTwisted" \
+            -tf "$GM_ROOT/out/SonicTimeTwisted.ipa" -config iOS -runtime VM -j 4 -- ios Package 2>&1 | tee "$GM_ROOT/igor.log"
+
+      - name: Build unsigned app with xcodebuild
+        run: |
+          mkdir -p dist
+          cp "$GM_ROOT/igor.log" dist/ || true
+          PROJ=$(find "$GM_ROOT" "$HOME/gamemakerstudio2" "$HOME/GameMakerStudio2" -name '*.xcodeproj' -not -path '*/Pods/*' 2>/dev/null | head -1)
+          if [ -z "$PROJ" ]; then
+            echo "::error::Igor did not produce an Xcode project. See igor.log (last lines below)."; tail -60 "$GM_ROOT/igor.log"; exit 1
+          fi
+          echo "Xcode project: $PROJ"
+          PDIR=$(dirname "$PROJ")
+          if [ -f "$PDIR/Podfile" ]; then (cd "$PDIR" && pod install) || true; fi
+          WS=$(find "$PDIR" -maxdepth 1 -name '*.xcworkspace' | head -1)
+          SCHEME=$(xcodebuild -list -project "$PROJ" -json | python3 -c 'import json,sys;d=json.load(sys.stdin)["project"];print((d.get("schemes") or d["targets"])[0])')
+          if [ -n "$WS" ]; then SRC=(-workspace "$WS"); else SRC=(-project "$PROJ"); fi
+          xcodebuild "${SRC[@]}" -scheme "$SCHEME" -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath "$GM_ROOT/dd" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" build
+          APP=$(find "$GM_ROOT/dd/Build/Products" -name '*.app' -maxdepth 2 | head -1)
+          [ -n "$APP" ] || { echo "::error::No .app built"; exit 1; }
+          PL="$APP/Info.plist"
+          # Saves visible in the Files app, landscape only
+          /usr/libexec/PlistBuddy -c "Add :UIFileSharingEnabled bool true" "$PL" 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :UIFileSharingEnabled true" "$PL"
+          /usr/libexec/PlistBuddy -c "Add :LSSupportsOpeningDocumentsInPlace bool true" "$PL" 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :LSSupportsOpeningDocumentsInPlace true" "$PL"
+          /usr/libexec/PlistBuddy -c "Add :UIRequiresFullScreen bool true" "$PL" 2>/dev/null || true
+          rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/
+          zip -qry dist/SonicTimeTwisted.ipa Payload
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: SonicTimeTwisted-iOS
+          path: dist/
+          if-no-files-found: warn
